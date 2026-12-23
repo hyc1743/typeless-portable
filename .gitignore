@@ -1,0 +1,7 @@
+# Build & release artifacts
+*.exe
+*.zip
+*.7z
+Typeless-*-Portable/
+_work/
+headers.txt
