@@ -8,7 +8,7 @@ Typeless Windows 便携版包装与发布仓库，解压即用，无需安装。
 
 | 文件 | 大小 | SHA-256 |
 | --- | --- | --- |
-| `Typeless-2.17.0-x64-Portable.zip` | 254.58 MB (266,950,989 bytes) | `01f374d08d120e9d4d72a667cc8fc9d18310eebb4b8bd43a2550ba7361645e7a` |
+| `Typeless-2.17.0-x64-Portable.zip` | 254.59 MB (266,952,502 bytes) | `95c5ff4f485f63acda3b76412dfad7d3d4af3a654dc7dbd3b232226059415c3b` |
 
 - **系统要求**：Windows 10 / 11 (x64)
 - **来源**：官方安装包 `https://typeless-static.com/desktop-release/Typeless-2.17.0-x64-Setup.exe`（数字签名：`Simply LLC`）
@@ -38,9 +38,10 @@ Typeless-2.17.0-Portable/
 ## 便携化与已知系统残留说明
 
 - 启动器通过 `--user-data-dir` 以及重定向 `APPDATA`、`LOCALAPPDATA`、`TEMP`、`TMP` 环境变量，将设置、历史数据库 (`typeless.db`)、录音缓存、登录会话和日志集中保存至 `data\` 目录。
+- 启动器接管 `HKCU\Software\Classes\typeless` 登录回调协议，将其指向 `TypelessPortable.exe "%1"` 并在主程序启动/回调重写后自动恢复，避免浏览器 OAuth 回调直接启动无 `--user-data-dir` 的 `app\Typeless.exe` 而弹出新窗口。
 - 在未修改原版二进制文件的前提下，运行期间仍会写入以下两处极少量系统项：
   - `%APPDATA%\Typeless\Cache\device.cache`（约 36 字节的设备缓存 ID，程序通过 Windows 系统 API 获取路径）
-  - `HKCU\Software\Classes\typeless`（用于浏览器 OAuth 登录后跳回应用的协议注册）
+  - `HKCU\Software\Classes\typeless`（用于浏览器 OAuth 登录后跳回便携实例的协议注册）
 - 如在软件设置中手动开启“开机自启”，程序会向当前用户的 Windows 启动项写入指向 `app\Typeless.exe` 的记录；不再使用时请先在设置中关闭。
 
 ## 自行编译启动器

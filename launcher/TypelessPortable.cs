@@ -3,17 +3,25 @@ using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Text;
+using System.Threading;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Typeless Portable Launcher")]
 [assembly: AssemblyDescription("Portable launcher for Typeless 2.17.0 (x64)")]
 [assembly: AssemblyProduct("Typeless Portable")]
-[assembly: AssemblyVersion("2.17.0.0")]
-[assembly: AssemblyFileVersion("2.17.0.0")]
+[assembly: AssemblyVersion("2.17.0.1")]
+[assembly: AssemblyFileVersion("2.17.0.1")]
 
 internal static class Program
 {
     private const string DefaultSettingsJson = "{\"launchAtSystemStartup\":false}";
+    private const string ProtocolScheme = "typeless";
+    private const string ProtocolKeyPath = @"Software\Classes\typeless";
+    private const string ProtocolCommandKeyPath = @"Software\Classes\typeless\shell\open\command";
+    private const int PollIntervalMs = 100;
+    private const int MaxWatchMs = 120000;
+    private const int QuietPeriodAfterRestoreMs = 3000;
 
     [STAThread]
     private static int Main(string[] args)
@@ -21,8 +29,9 @@ internal static class Program
         try
         {
             string baseDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
+            string launcherExe = Path.GetFullPath(Assembly.GetExecutingAssembly().Location);
             string appDir = Path.Combine(baseDir, "app");
-            string appExe = Path.Combine(appDir, "Typeless.exe");
+            string appExe = Path.GetFullPath(Path.Combine(appDir, "Typeless.exe"));
 
             if (!File.Exists(appExe))
             {
@@ -65,14 +74,52 @@ internal static class Program
                 return 2;
             }
 
-            var argBuilder = new StringBuilder();
-            argBuilder.Append("--user-data-dir=").Append(QuoteArg(userDataDir));
-            bool hasCustomArgs = args != null && args.Length > 0;
-            if (hasCustomArgs)
+            bool hasUserDataDirArg = false;
+            bool isProtocolCallback = false;
+            if (args != null)
             {
                 foreach (string arg in args)
                 {
-                    argBuilder.Append(' ').Append(QuoteArg(arg));
+                    if (string.IsNullOrEmpty(arg))
+                    {
+                        continue;
+                    }
+                    if (arg.StartsWith("--user-data-dir=", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(arg, "--user-data-dir", StringComparison.OrdinalIgnoreCase))
+                    {
+                        hasUserDataDirArg = true;
+                    }
+                    if (arg.StartsWith(ProtocolScheme + "://", StringComparison.OrdinalIgnoreCase))
+                    {
+                        isProtocolCallback = true;
+                    }
+                }
+            }
+
+            string expectedCommand = "\"" + launcherExe + "\" \"%1\"";
+            if (!isProtocolCallback)
+            {
+                SetProtocolHandler(expectedCommand);
+            }
+            else
+            {
+                RestoreProtocolIfOwned(expectedCommand, appExe, launcherExe);
+            }
+
+            var argBuilder = new StringBuilder();
+            if (!hasUserDataDirArg)
+            {
+                argBuilder.Append("--user-data-dir=").Append(QuoteArg(userDataDir));
+            }
+            if (args != null && args.Length > 0)
+            {
+                foreach (string arg in args)
+                {
+                    if (argBuilder.Length > 0)
+                    {
+                        argBuilder.Append(' ');
+                    }
+                    argBuilder.Append(QuoteArg(arg));
                 }
             }
 
@@ -89,7 +136,11 @@ internal static class Program
             psi.EnvironmentVariables["TEMP"] = tempDir;
             psi.EnvironmentVariables["TMP"] = tempDir;
 
-            Process.Start(psi);
+            Process proc = Process.Start(psi);
+            if (proc != null)
+            {
+                WatchAndRestoreProtocol(proc, expectedCommand, appExe, launcherExe);
+            }
             return 0;
         }
         catch (Exception ex)
@@ -101,6 +152,134 @@ internal static class Program
                 MessageBoxIcon.Error
             );
             return 3;
+        }
+    }
+
+    private static void WatchAndRestoreProtocol(Process proc, string expectedCommand, string appExe, string launcherExe)
+    {
+        var totalWatch = Stopwatch.StartNew();
+        long? lastRestoreMs = null;
+
+        while (totalWatch.ElapsedMilliseconds < MaxWatchMs)
+        {
+            if (RestoreProtocolIfOwned(expectedCommand, appExe, launcherExe))
+            {
+                lastRestoreMs = totalWatch.ElapsedMilliseconds;
+            }
+
+            if (proc.HasExited)
+            {
+                RestoreProtocolIfOwned(expectedCommand, appExe, launcherExe);
+                return;
+            }
+
+            if (lastRestoreMs.HasValue && (totalWatch.ElapsedMilliseconds - lastRestoreMs.Value) >= QuietPeriodAfterRestoreMs)
+            {
+                return;
+            }
+
+            Thread.Sleep(PollIntervalMs);
+        }
+
+        RestoreProtocolIfOwned(expectedCommand, appExe, launcherExe);
+    }
+
+    private static void SetProtocolHandler(string expectedCommand)
+    {
+        try
+        {
+            using (RegistryKey protoKey = Registry.CurrentUser.CreateSubKey(ProtocolKeyPath))
+            {
+                if (protoKey != null)
+                {
+                    protoKey.SetValue("", "URL:" + ProtocolScheme, RegistryValueKind.String);
+                    protoKey.SetValue("URL Protocol", "", RegistryValueKind.String);
+                }
+            }
+            using (RegistryKey cmdKey = Registry.CurrentUser.CreateSubKey(ProtocolCommandKeyPath))
+            {
+                if (cmdKey != null)
+                {
+                    cmdKey.SetValue("", expectedCommand, RegistryValueKind.String);
+                }
+            }
+        }
+        catch
+        {
+            // Do not block app launch if registry writes are restricted by policy.
+        }
+    }
+
+    private static bool RestoreProtocolIfOwned(string expectedCommand, string appExe, string launcherExe)
+    {
+        try
+        {
+            using (RegistryKey cmdKey = Registry.CurrentUser.OpenSubKey(ProtocolCommandKeyPath, false))
+            {
+                string current = cmdKey != null ? cmdKey.GetValue("") as string : null;
+                if (string.Equals(current, expectedCommand, StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+
+                string registeredExe = ExtractCommandExecutable(current);
+                if (string.IsNullOrEmpty(registeredExe))
+                {
+                    if (string.IsNullOrEmpty(current))
+                    {
+                        SetProtocolHandler(expectedCommand);
+                        return true;
+                    }
+                    return false;
+                }
+
+                if (string.Equals(registeredExe, appExe, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(registeredExe, launcherExe, StringComparison.OrdinalIgnoreCase))
+                {
+                    SetProtocolHandler(expectedCommand);
+                    return true;
+                }
+
+                return false;
+            }
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static string ExtractCommandExecutable(string commandLine)
+    {
+        if (string.IsNullOrWhiteSpace(commandLine))
+        {
+            return null;
+        }
+
+        string trimmed = commandLine.Trim();
+        string exePart;
+        if (trimmed[0] == '"')
+        {
+            int endQuote = trimmed.IndexOf('"', 1);
+            if (endQuote <= 1)
+            {
+                return null;
+            }
+            exePart = trimmed.Substring(1, endQuote - 1);
+        }
+        else
+        {
+            int firstSpace = trimmed.IndexOf(' ');
+            exePart = firstSpace > 0 ? trimmed.Substring(0, firstSpace) : trimmed;
+        }
+
+        try
+        {
+            return Path.GetFullPath(exePart);
+        }
+        catch
+        {
+            return exePart;
         }
     }
 
