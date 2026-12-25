@@ -4,11 +4,13 @@ Typeless Windows 便携版包装与发布仓库，解压即用，无需安装。
 
 ## 下载
 
-前往 [Releases](https://github.com/hyc1743/typeless-portable/releases/latest) 下载 `Typeless-2.17.0-x64-Portable.zip`。
+前往 [Releases](https://github.com/hyc1743/typeless-portable/releases/latest) 下载：
 
-| 文件 | 大小 | SHA-256 |
-| --- | --- | --- |
-| `Typeless-2.17.0-x64-Portable.zip` | 254.59 MB (266,952,502 bytes) | `95c5ff4f485f63acda3b76412dfad7d3d4af3a654dc7dbd3b232226059415c3b` |
+| 文件 | 大小 | 解压体积 | 官方签名 | SHA-256 | 说明 |
+| --- | ---: | ---: | --- | --- | --- |
+| `Typeless-2.17.0-x64-Portable-Slim.7z` | 150.62 MB (157,937,604 bytes) | 448.21 MB | `NotSigned` | `256b8cda739213f34a298f01513b9638c6ed5ebcc2b752f8b33c95d09c255a75` | **体积最小**，推荐（需 7-Zip / Bandizip / WinRAR 或 Win11 新版解压） |
+| `Typeless-2.17.0-x64-Portable-Slim.zip` | 203.04 MB (212,901,691 bytes) | 448.21 MB | `NotSigned` | `3fe231e65934d46426e731d312c61b2c8a6694f7acade147d661d2c1ddea5f5a` | 精简版 `.zip`，Windows 可直接解压 |
+| `Typeless-2.17.0-x64-Portable.zip` | 254.59 MB (266,952,502 bytes) | 666.54 MB | `Simply LLC` | `95c5ff4f485f63acda3b76412dfad7d3d4af3a654dc7dbd3b232226059415c3b` | 原版完整文件，保留官方数字签名 |
 
 - **系统要求**：Windows 10 / 11 (x64)
 - **来源**：官方安装包 `https://typeless-static.com/desktop-release/Typeless-2.17.0-x64-Setup.exe`（数字签名：`Simply LLC`）
@@ -34,6 +36,13 @@ Typeless-2.17.0-Portable/
 │       └── app-settings.json        # 预设 {"launchAtSystemStartup":false}，防止首次启动写入开机自启项
 └── 使用说明.txt
 ```
+
+## 精简版说明（`-Slim`）
+
+`-Slim` 版本在不影响正常运行与兼容性的前提下，移除了官方 Windows 安装包中的非运行冗余：
+- 清理 `app\resources\app.asar` 内 4,795 个冗余文件（`288.21 MB → 135.21 MB`）：`node_modules` 下全部 `.map` 与 `.d.ts` / `.d.mts` / `.d.cts`、`@libsql` 与 `koffi` 的非 Windows x64 平台文件及构建源码、`better-sqlite3` 的编译中间产物与 C/C++ 源码（保留全部 `.node` 与 JS）。
+- 清理外围冗余：`app\locales\` 仅保留 `zh-CN.pak`、`zh-TW.pak`、`en-US.pak`；移除 `LICENSES.chromium.html`、`elevate.exe` 及 macOS/NSIS 安装器残留资源；保留全部图形/软件渲染 DLL。
+- 因已修改 `app.asar` 并同步更新 `Typeless.exe` 内嵌的 `ELECTRONASAR` 完整性校验哈希，`-Slim` 版本的 `app\Typeless.exe` 已移除 `Simply LLC` 数字签名（首次运行可能出现 Windows SmartScreen 提示）。
 
 ## 便携化与已知系统残留说明
 
